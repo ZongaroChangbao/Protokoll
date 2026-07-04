@@ -1,0 +1,45 @@
+# PROTOKOLL · Meeting-Notizen strukturieren
+
+Rohe Meeting-Notizen rein, fertiges Protokoll raus: Zusammenfassung, Entscheidungen, Aufgaben mit Verantwortlichen und Fristen, offene Punkte. Läuft komplett lokal – wahlweise mit Offline-Heuristik oder mit einem lokalen Sprachmodell über Ollama.
+
+## Warum
+
+Meeting-Nachbereitung kostet pro Termin 15–30 Minuten. PROTOKOLL macht daraus einen Klick – und weil alles lokal läuft, dürfen auch vertrauliche Notizen hinein. Das ist der entscheidende Unterschied zu Cloud-Tools: kein Datenschutz-Freigabeprozess nötig.
+
+## Features
+
+- **Zwei Modi:** Demo (regelbasierte Heuristik, funktioniert überall sofort) und Ollama (lokales LLM, JSON-Schema-Antwort)
+- **Erkennt Struktur in chaotischen Notizen:** `@Namen`, `TODO:`-Zeilen, „beschlossen“, Fragezeichen, Fristen wie „bis Freitag“ oder „bis 10.07.“
+- **Aufgaben mit Verantwortlichen und Fristen** als Badges, Teilnehmerliste automatisch
+- **Markdown-Export:** in die Zwischenablage kopieren oder als `.md` herunterladen (fertig für Slack, Notion, Wiki)
+- **Sauberes Fehlerverhalten:** Ist Ollama nicht erreichbar, gibt es eine klare Meldung samt Heuristik-Fallback
+- **Einstellungen (Endpoint, Modell) werden lokal gemerkt**; Strg/Cmd+Enter startet die Analyse
+
+## Nutzung
+
+1. `index.html` im Browser öffnen, Notizen einfügen (oder „Beispiel laden“).
+2. „Protokoll erstellen“ klicken – fertig. Für den Ollama-Modus: Server starten und ggf. `OLLAMA_ORIGINS=*` setzen, wenn die Datei per Doppelklick (file://) geöffnet wird.
+
+## Tech-Stack
+
+Vanilla HTML, CSS und JavaScript in einer Datei. Ollama-Anbindung über `fetch` gegen `/api/chat` mit `format: "json"`. Keine weiteren Abhängigkeiten.
+
+## Screenshot
+
+*(Screenshot hier einfügen: `docs/screenshot.png`)*
+
+## Roadmap
+
+- [ ] Mehrere Protokolle lokal archivieren und durchsuchen
+- [ ] Vorlagen für wiederkehrende Meeting-Typen (Standup, Retro, Kundengespräch)
+- [ ] Direkter Export nach Outlook/ICS für Folgetermine
+
+## GitHub-Setup
+
+**Description:** `Meeting-Notizen → strukturiertes Protokoll (Entscheidungen, Aufgaben, offene Punkte). Lokal per Ollama oder Offline-Heuristik.`
+
+**Topics:** `meeting-notes` `ollama` `local-llm` `productivity` `single-file` `vanilla-js` `privacy` `markdown`
+
+## Lizenz
+
+MIT – frei nutzbar, auch kommerziell. (LICENSE-Datei beim Upload ergänzen.)

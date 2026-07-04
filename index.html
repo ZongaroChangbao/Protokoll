@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROTOKOLL · Meeting-Notizen strukturieren</title>
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="2" fill="%230f1219"/><path d="M4 4h8M4 8h8M4 12h5" stroke="%235eead4" stroke-width="1.6" stroke-linecap="round"/></svg>'>
+<!--
+  PROTOKOLL · Meeting-Notizen-Strukturierer
+  Rohe Notizen rein, fertiges Protokoll raus: Entscheidungen, Aufgaben,
+  offene Punkte. Zwei Modi:
+    · Demo     – regelbasierte Heuristik, läuft komplett offline
+    · Ollama   – lokales Sprachmodell über die Ollama-API (JSON-Antwort)
+  Keine Cloud, keine Datenübertragung an Dritte. Lizenz: MIT
+-->
+<style>
+  :root{
+    --grund:#0f1219; --tafel:#151b28; --tafel2:#1a2233; --linie:#28324a;
+    --text:#e7ebf4; --neben:#8b96ad; --akzent:#5eead4; --akzent-tief:#134e48;
+    --warn:#f0b35e; --fehler:#f27d72;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+    --serif:Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--grund);color:var(--text);line-height:1.55;
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
+  ::selection{background:var(--akzent-tief)}
+
+  /* ── Kopf ─────────────────────────────────────────────── */
+  header{display:flex;align-items:center;gap:20px;flex-wrap:wrap;
+    padding:18px 26px;border-bottom:1px solid var(--linie)}
+  .marke{font-family:var(--serif);font-style:italic;font-size:1.5rem}
+  .marke em{color:var(--akzent);font-style:normal}
+  .marke small{display:block;font-family:var(--mono);font-style:normal;font-size:.62rem;
+    letter-spacing:.24em;text-transform:uppercase;color:var(--neben)}
+  .modus{margin-left:auto;display:flex;border:1px solid var(--linie);border-radius:6px;overflow:hidden}
+  .modus button{background:none;border:none;color:var(--neben);padding:8px 16px;font-size:.82rem}
+  .modus button[aria-pressed="true"]{background:var(--akzent);color:#06251f;font-weight:600}
+  .ollama-einstellungen{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .ollama-einstellungen input{background:var(--tafel);border:1px solid var(--linie);color:var(--text);
+    border-radius:6px;padding:7px 10px;font-family:var(--mono);font-size:.76rem}
+  .ollama-einstellungen input:focus{border-color:var(--akzent);outline:none}
+  #einEndpoint{width:220px} #einModell{width:130px}
+
+  /* ── Fläche ───────────────────────────────────────────── */
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;
+    padding:22px 26px;max-width:1420px;margin:0 auto}
+  @media(max-width:960px){main{grid-template-columns:1fr}}
+  .karte{background:var(--tafel);border:1px solid var(--linie);border-radius:10px;
+    display:flex;flex-direction:column;min-height:520px}
+  .karte-kopf{display:flex;align-items:center;gap:10px;padding:12px 16px;
+    border-bottom:1px solid var(--linie);font-family:var(--mono);font-size:.68rem;
+    letter-spacing:.18em;text-transform:uppercase;color:var(--neben)}
+  .karte-kopf .rechts{margin-left:auto;display:flex;gap:8px;align-items:center;
+    letter-spacing:normal;text-transform:none}
+
+  /* Eingabe */
+  textarea{flex:1;background:none;border:none;resize:none;color:var(--text);
+    padding:16px;font-family:var(--mono);font-size:.86rem;line-height:1.7;min-height:340px}
+  textarea:focus{outline:none}
+  textarea::placeholder{color:#5a6478}
+  .fuss{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--linie)}
+  .zaehler{font-family:var(--mono);font-size:.7rem;color:var(--neben)}
+  .btn{background:var(--tafel2);border:1px solid var(--linie);color:var(--text);
+    padding:8px 14px;border-radius:6px;font-size:.82rem}
+  .btn:hover{border-color:var(--akzent);color:var(--akzent)}
+  .btn.primaer{background:var(--akzent);border-color:var(--akzent);color:#06251f;font-weight:600;margin-left:auto}
+  .btn.primaer:hover{background:#7ef2e0;color:#06251f}
+  .btn.primaer[disabled]{opacity:.55;cursor:progress}
+  .btn.leise{background:none;font-size:.76rem;padding:6px 10px}
+
+  /* ── Ergebnis-Dokument ────────────────────────────────── */
+  .doku{flex:1;overflow:auto;padding:22px 24px}
+  .leer{color:var(--neben);font-size:.9rem;max-width:38ch;margin:auto;text-align:center;padding:40px 0}
+  .leer b{color:var(--text)}
+  .fehlerbox{margin:0 16px;margin-top:14px;background:#2a1b1d;border:1px solid #6d3a38;
+    border-radius:8px;padding:12px 14px;font-size:.82rem;color:#f3c6c1}
+  .fehlerbox code{font-family:var(--mono);color:var(--warn)}
+
+  /* Protokollkopf wie im klassischen Sitzungsprotokoll */
+  .protokollkopf{border-top:3px solid var(--akzent);border-bottom:1px solid var(--linie);
+    padding:14px 0;margin-bottom:18px}
+  .protokollkopf h2{font-family:var(--serif);font-style:italic;font-weight:400;
+    font-size:1.5rem;margin-bottom:10px}
+  .kopftabelle{display:grid;grid-template-columns:auto 1fr;gap:2px 18px;
+    font-size:.78rem}
+  .kopftabelle dt{color:var(--neben);font-family:var(--mono);letter-spacing:.06em}
+  .chip{display:inline-block;background:var(--tafel2);border:1px solid var(--linie);
+    border-radius:99px;padding:1px 9px;margin:2px 3px 2px 0;font-size:.74rem}
+
+  section{margin-bottom:20px}
+  section h3{font-family:var(--mono);font-size:.68rem;letter-spacing:.2em;
+    text-transform:uppercase;color:var(--akzent);margin-bottom:8px;
+    display:flex;align-items:center;gap:8px}
+  section h3::after{content:"";flex:1;border-top:1px solid var(--linie)}
+  section h3 .anzahl{color:var(--neben)}
+  section p, section li{font-size:.9rem}
+  section ul{list-style:none}
+  section li{padding:7px 0 7px 18px;position:relative;border-bottom:1px dashed var(--linie)}
+  section li::before{content:"–";position:absolute;left:2px;color:var(--neben)}
+  .aufgabe li::before{content:"☐";color:var(--akzent)}
+  .marke-wer,.marke-frist{font-family:var(--mono);font-size:.68rem;border-radius:4px;
+    padding:1px 6px;margin-left:8px;white-space:nowrap}
+  .marke-wer{background:var(--akzent-tief);color:var(--akzent)}
+  .marke-frist{background:#3d3323;color:var(--warn)}
+  .keine{color:var(--neben);font-size:.82rem;font-style:italic}
+  .statuszeile{font-family:var(--mono);font-size:.68rem;color:var(--neben);
+    border-top:1px solid var(--linie);padding-top:12px;margin-top:8px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="marke"><em>Protokoll</em>.<small>Notizen → Ergebnisse · 100 % lokal</small></div>
+
+  <div class="ollama-einstellungen" id="einstellungen" hidden>
+    <input type="text" id="einEndpoint" value="http://localhost:11434" aria-label="Ollama-Endpoint" spellcheck="false">
+    <input type="text" id="einModell" value="llama3.2" aria-label="Ollama-Modell" spellcheck="false">
+  </div>
+
+  <div class="modus" role="group" aria-label="Analyse-Modus">
+    <button type="button" id="modusDemo" aria-pressed="true">Demo</button>
+    <button type="button" id="modusOllama" aria-pressed="false">Ollama</button>
+  </div>
+</header>
+
+<main>
+  <!-- ══ Eingabe ══ -->
+  <div class="karte">
+    <div class="karte-kopf">Rohe Notizen
+      <span class="rechts">
+        <button class="btn leise" id="btnBeispiel" type="button">Beispiel laden</button>
+        <button class="btn leise" id="btnLeeren" type="button">Leeren</button>
+      </span>
+    </div>
+    <textarea id="eingabe" spellcheck="false"
+      placeholder="Notizen hier einfügen – Stichpunkte, halbe Sätze, @Namen, alles erlaubt.&#10;&#10;Beispiel:&#10;Teilnehmer: Lena, Tim, Ayşe&#10;Launch auf KW 32 verschoben – beschlossen&#10;TODO: @Tim bereitet Demo vor, bis Freitag&#10;Budget für Hosting noch unklar?"></textarea>
+    <div class="fuss">
+      <span class="zaehler" id="zaehler">0 Zeichen</span>
+      <button class="btn primaer" id="btnStart" type="button">Protokoll erstellen</button>
+    </div>
+  </div>
+
+  <!-- ══ Ergebnis ══ -->
+  <div class="karte">
+    <div class="karte-kopf">Strukturiertes Protokoll
+      <span class="rechts">
+        <button class="btn leise" id="btnKopieren" type="button" disabled>Markdown kopieren</button>
+        <button class="btn leise" id="btnDownload" type="button" disabled>.md herunterladen</button>
+      </span>
+    </div>
+    <div class="fehlerbox" id="fehler" hidden></div>
+    <div class="doku" id="doku">
+      <p class="leer"><b>Noch kein Protokoll.</b><br><br>
+        Links Notizen einfügen (oder <i>Beispiel laden</i>) und auf
+        „Protokoll erstellen“ klicken. Im Demo-Modus arbeitet eine
+        Offline-Heuristik, im Ollama-Modus dein lokales Sprachmodell.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* ── Speicher mit Fallback (Sandbox-sicher) ─────────────── */
+const speicher = (() => {
+  try { const t='__p'; localStorage.setItem(t,'1'); localStorage.removeItem(t); return localStorage; }
+  catch { const m={}; return { getItem:k=>m[k]??null, setItem:(k,v)=>{m[k]=String(v);} }; }
+})();
+
+/* ── Einstellungen ──────────────────────────────────────── */
+const einst = Object.assign(
+  { modus:'demo', endpoint:'http://localhost:11434', modell:'llama3.2' },
+  JSON.parse(speicher.getItem('protokoll.einst') || '{}')
+);
+function einstSichern(){ speicher.setItem('protokoll.einst', JSON.stringify(einst)); }
+
+function modusAnzeigen(){
+  $('#modusDemo').setAttribute('aria-pressed', einst.modus === 'demo');
+  $('#modusOllama').setAttribute('aria-pressed', einst.modus === 'ollama');
+  $('#einstellungen').hidden = einst.modus !== 'ollama';
+}
+$('#modusDemo').addEventListener('click',  () => { einst.modus='demo';   einstSichern(); modusAnzeigen(); });
+$('#modusOllama').addEventListener('click',() => { einst.modus='ollama'; einstSichern(); modusAnzeigen(); });
+$('#einEndpoint').value = einst.endpoint;
+$('#einModell').value   = einst.modell;
+$('#einEndpoint').addEventListener('input', e => { einst.endpoint = e.target.value.trim(); einstSichern(); });
+$('#einModell').addEventListener('input',  e => { einst.modell   = e.target.value.trim(); einstSichern(); });
+modusAnzeigen();
+
+/* ── Eingabe ────────────────────────────────────────────── */
+const eingabe = $('#eingabe');
+eingabe.addEventListener('input', () =>
+  $('#zaehler').textContent = eingabe.value.length.toLocaleString('de-DE') + ' Zeichen');
+
+$('#btnLeeren').addEventListener('click', () => { eingabe.value=''; eingabe.dispatchEvent(new Event('input')); eingabe.focus(); });
+
+$('#btnBeispiel').addEventListener('click', () => {
+  eingabe.value =
+`Weekly Produkt-Sync 03.07. – Raum B
+Teilnehmer: Lena, Tim, Ayşe, Marco
+
+Launch der Beta wird auf KW 32 verschoben, einstimmig beschlossen
+Grund: Zahlungsanbieter liefert Sandbox-Zugang erst nächste Woche
+Onboarding-Flow bekommt neuen Schritt für Team-Einladungen
+
+TODO: @Tim bereitet Kunden-Demo vor, bis Freitag
+@Ayşe übernimmt die Migration der Preistabelle bis 10.07.
+Lena: kümmert sich um Freigabe der Pressemitteilung
+Entscheidung: Support-Zeiten bleiben vorerst Mo–Fr 9–17 Uhr
+
+Budget für zusätzliches Hosting noch unklar?
+Wer klärt den Zugang zum Analytics-Dashboard?
+Marco muss Server-Monitoring bis Ende der Woche aufsetzen
+Nächster Termin: gleiche Zeit, Fokus auf Launch-Checkliste`;
+  eingabe.dispatchEvent(new Event('input'));
+});
+
+/* ── Heuristik (Demo-Modus, komplett offline) ───────────── */
+function heuristik(text){
+  const erg = { zusammenfassung:'', teilnehmer:[], entscheidungen:[], aufgaben:[], offene_punkte:[] };
+  const teiln = new Set(), kern = [];
+
+  const reAufgabePrefix = /^(?:[-*•]\s*)?(todo|to-do|aufgabe|action)\s*[:\-]/i;
+  const reAufgabeSignal = /(→|->|übernimmt|kümmert sich|erledigt|liefert|bereitet|aufsetzen|muss|soll)/i;
+  const reEntscheidung  = /(beschlossen|entschieden|einigung|festgelegt|einstimmig|^entscheidung\s*[:\-])/i;
+  const reOffen         = /(unklar|offen(e|er)?\b|klären|prüfen|tbd)/i;
+  const reFrist         = /\bbis\s+(?:zum\s+)?(\d{1,2}\.\d{1,2}\.?(?:\d{2,4})?|ende\s+der\s+woche|[A-Za-zÄÖÜäöüß]+)/i;
+  const reNamePrefix    = /^(\p{Lu}\p{Ll}+)\s*:\s*/u;
+  const KEIN_NAME       = new Set(['grund','hinweis','info','thema','ziel','status','notiz','fazit',
+                                   'frage','achtung','wichtig','entscheidung','ergebnis','anmerkung',
+                                   'ort','datum','agenda','beschluss','offen','punkt']);
+
+  const zeilen = text.split(/\n/).map(z => z.trim()).filter(Boolean);
+
+  for (let roh of zeilen){
+    /* Teilnehmerzeile */
+    const t = roh.match(/^teilnehmer\s*[:\-]\s*(.+)/i);
+    if (t){ t[1].split(/[,;]/).forEach(n => n.trim() && teiln.add(n.trim())); continue; }
+
+    /* @Namen einsammeln */
+    let wer = null;
+    roh.replace(/@([\p{L}0-9_]+)/gu, (_, n) => { teiln.add(n); wer = wer || n; return _; });
+
+    /* "Name: ..."-Zuweisung */
+    const np = roh.match(reNamePrefix);
+    let zeile = roh;
+    if (np && !reAufgabePrefix.test(roh) && !KEIN_NAME.has(np[1].toLowerCase())){
+      wer = wer || np[1]; teiln.add(np[1]); zeile = roh.slice(np[0].length);
+    }
+
+    const frist = (zeile.match(reFrist) || [])[1] || null;
+    const putz  = s => s.replace(/^[-*•]\s*/,'').replace(reAufgabePrefix,'').replace(/@/g,'').trim();
+
+    if (reAufgabePrefix.test(roh) || (wer && (reAufgabeSignal.test(zeile) || frist)) ||
+        (reAufgabeSignal.test(zeile) && frist)){
+      erg.aufgaben.push({ aufgabe: putz(zeile), verantwortlich: wer, frist });
+    } else if (reEntscheidung.test(zeile)){
+      erg.entscheidungen.push(putz(zeile).replace(/^entscheidung\s*[:\-]\s*/i,''));
+    } else if (/\?\s*$/.test(zeile) || reOffen.test(zeile)){
+      erg.offene_punkte.push(putz(zeile));
+    } else {
+      kern.push(putz(zeile));
+    }
+  }
+
+  erg.teilnehmer = [...teiln];
+  erg.zusammenfassung = kern.length
+    ? kern.slice(0, 3).join(' · ')
+    : `${zeilen.length} Notizzeilen ausgewertet – Kernaussagen siehe Abschnitte unten.`;
+  return erg;
+}
+
+/* ── Ollama-Modus ───────────────────────────────────────── */
+async function ollamaAnalyse(text){
+  const system =
+`Du strukturierst rohe Meeting-Notizen zu einem Protokoll.
+Antworte AUSSCHLIESSLICH mit einem JSON-Objekt, ohne Erklärtext, exakt in diesem Schema:
+{"zusammenfassung": "2-3 Sätze", "teilnehmer": ["Name"], "entscheidungen": ["..."],
+ "aufgaben": [{"aufgabe": "...", "verantwortlich": "Name oder null", "frist": "Datum/Angabe oder null"}],
+ "offene_punkte": ["..."]}
+Erfinde nichts, was nicht in den Notizen steht. Antworte auf Deutsch.`;
+
+  const abbruch = new AbortController();
+  const timer = setTimeout(() => abbruch.abort(), 90000);
+  try {
+    const res = await fetch(einst.endpoint.replace(/\/+$/,'') + '/api/chat', {
+      method:'POST', headers:{ 'Content-Type':'application/json' }, signal: abbruch.signal,
+      body: JSON.stringify({ model: einst.modell, stream:false, format:'json',
+        options:{ temperature:0.2 },
+        messages:[ { role:'system', content:system }, { role:'user', content:text } ] })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' vom Ollama-Server');
+    const daten = await res.json();
+    let inhalt = (daten.message && daten.message.content || '').trim()
+      .replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');
+    const roh = JSON.parse(inhalt);
+    return {
+      zusammenfassung: String(roh.zusammenfassung || ''),
+      teilnehmer:      Array.isArray(roh.teilnehmer) ? roh.teilnehmer.map(String) : [],
+      entscheidungen:  Array.isArray(roh.entscheidungen) ? roh.entscheidungen.map(String) : [],
+      offene_punkte:   Array.isArray(roh.offene_punkte) ? roh.offene_punkte.map(String) : [],
+      aufgaben: (Array.isArray(roh.aufgaben) ? roh.aufgaben : []).map(a =>
+        typeof a === 'string' ? { aufgabe:a, verantwortlich:null, frist:null }
+                              : { aufgabe:String(a.aufgabe||''), verantwortlich:a.verantwortlich||null, frist:a.frist||null })
+    };
+  } finally { clearTimeout(timer); }
+}
+
+/* ── Analyse-Ablauf ─────────────────────────────────────── */
+let letztesErgebnis = null, letzterModus = '';
+const eHtml = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+$('#btnStart').addEventListener('click', async () => {
+  const text = eingabe.value.trim();
+  const fehler = $('#fehler'); fehler.hidden = true;
+  if (!text){ eingabe.focus(); return; }
+
+  const btn = $('#btnStart');
+  btn.disabled = true; btn.textContent = 'Analysiere …';
+  try {
+    if (einst.modus === 'ollama'){
+      try {
+        letztesErgebnis = await ollamaAnalyse(text);
+        letzterModus = `Ollama · ${einst.modell}`;
+      } catch (err){
+        fehler.hidden = false;
+        fehler.innerHTML = `<b>Ollama nicht erreichbar</b> (${eHtml(err.message || err)}).<br>
+          Läuft der Server unter <code>${eHtml(einst.endpoint)}</code>?
+          Bei Aufruf als lokale Datei braucht Ollama <code>OLLAMA_ORIGINS=*</code>.
+          Ergebnis unten stammt ersatzweise aus der Offline-Heuristik.`;
+        letztesErgebnis = heuristik(text);
+        letzterModus = 'Heuristik (Fallback)';
+      }
+    } else {
+      letztesErgebnis = heuristik(text);
+      letzterModus = 'Heuristik (Demo)';
+    }
+    protokollZeichnen(letztesErgebnis);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Protokoll erstellen';
+  }
+});
+
+/* ── Darstellung ────────────────────────────────────────── */
+function liste(arr, leerText, alsAufgabe){
+  if (!arr.length) return `<p class="keine">${leerText}</p>`;
+  return `<ul class="${alsAufgabe ? 'aufgabe' : ''}">` + arr.map(e => {
+    if (!alsAufgabe) return `<li>${eHtml(e)}</li>`;
+    return `<li>${eHtml(e.aufgabe)}` +
+      (e.verantwortlich ? ` <span class="marke-wer">${eHtml(e.verantwortlich)}</span>` : '') +
+      (e.frist ? ` <span class="marke-frist">bis ${eHtml(e.frist)}</span>` : '') + `</li>`;
+  }).join('') + '</ul>';
+}
+
+function protokollZeichnen(p){
+  const datum = new Date().toLocaleDateString('de-DE', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric' });
+  $('#doku').innerHTML = `
+    <div class="protokollkopf">
+      <h2>Protokoll</h2>
+      <dl class="kopftabelle">
+        <dt>Erstellt</dt><dd>${datum}</dd>
+        <dt>Modus</dt><dd>${eHtml(letzterModus)}</dd>
+        <dt>Teilnehmer</dt><dd>${p.teilnehmer.length
+          ? p.teilnehmer.map(t => `<span class="chip">${eHtml(t)}</span>`).join('')
+          : '<span class="keine">keine erkannt</span>'}</dd>
+      </dl>
+    </div>
+    <section><h3>Zusammenfassung</h3><p>${eHtml(p.zusammenfassung) || '<span class="keine">–</span>'}</p></section>
+    <section><h3>Entscheidungen <span class="anzahl">(${p.entscheidungen.length})</span></h3>
+      ${liste(p.entscheidungen, 'Keine Entscheidungen erkannt.')}</section>
+    <section><h3>Aufgaben <span class="anzahl">(${p.aufgaben.length})</span></h3>
+      ${liste(p.aufgaben, 'Keine Aufgaben erkannt.', true)}</section>
+    <section><h3>Offene Punkte <span class="anzahl">(${p.offene_punkte.length})</span></h3>
+      ${liste(p.offene_punkte, 'Keine offenen Punkte erkannt.')}</section>
+    <p class="statuszeile">Analyse lokal ausgeführt · ${eHtml(letzterModus)} · keine Daten übertragen</p>`;
+  $('#btnKopieren').disabled = $('#btnDownload').disabled = false;
+}
+
+/* ── Markdown-Export ────────────────────────────────────── */
+function alsMarkdown(p){
+  const z = [];
+  z.push('# Protokoll', '', `*Erstellt: ${new Date().toLocaleDateString('de-DE')} · Modus: ${letzterModus}*`, '');
+  if (p.teilnehmer.length) z.push(`**Teilnehmer:** ${p.teilnehmer.join(', ')}`, '');
+  z.push('## Zusammenfassung', p.zusammenfassung || '–', '');
+  z.push('## Entscheidungen');
+  z.push(...(p.entscheidungen.length ? p.entscheidungen.map(e => `- ${e}`) : ['- –']), '');
+  z.push('## Aufgaben');
+  z.push(...(p.aufgaben.length ? p.aufgaben.map(a =>
+    `- [ ] ${a.aufgabe}${a.verantwortlich ? ` — **${a.verantwortlich}**` : ''}${a.frist ? ` (bis ${a.frist})` : ''}`) : ['- –']), '');
+  z.push('## Offene Punkte');
+  z.push(...(p.offene_punkte.length ? p.offene_punkte.map(e => `- ${e}`) : ['- –']), '');
+  return z.join('\n');
+}
+
+$('#btnKopieren').addEventListener('click', async () => {
+  if (!letztesErgebnis) return;
+  const md = alsMarkdown(letztesErgebnis), btn = $('#btnKopieren');
+  try { await navigator.clipboard.writeText(md); }
+  catch { /* Fallback für Umgebungen ohne Clipboard-API */
+    const t = document.createElement('textarea'); t.value = md; document.body.appendChild(t);
+    t.select(); document.execCommand('copy'); t.remove();
+  }
+  btn.textContent = 'Kopiert ✓';
+  setTimeout(() => btn.textContent = 'Markdown kopieren', 1600);
+});
+
+$('#btnDownload').addEventListener('click', () => {
+  if (!letztesErgebnis) return;
+  const blob = new Blob([alsMarkdown(letztesErgebnis)], { type:'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `protokoll-${new Date().toISOString().slice(0,10)}.md`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+
+/* Tastenkürzel: Strg/Cmd + Enter startet die Analyse */
+eingabe.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') $('#btnStart').click();
+});
+</script>
+</body>
+</html>
