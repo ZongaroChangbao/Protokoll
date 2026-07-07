@@ -108,6 +108,26 @@
   .keine{color:var(--neben);font-size:.82rem;font-style:italic}
   .statuszeile{font-family:var(--mono);font-size:.68rem;color:var(--neben);
     border-top:1px solid var(--linie);padding-top:12px;margin-top:8px}
+  /* ── UI-Veredelung (v1.1) ────────────────────────────────── */
+  .btn{transition:border-color .15s ease,color .15s ease,background .15s ease,box-shadow .15s ease,transform .05s ease}
+  .btn:active{transform:translateY(1px)}
+  .btn.primaer{box-shadow:0 2px 12px rgba(94,234,212,.18)}
+  .btn.primaer:hover{box-shadow:0 4px 18px rgba(94,234,212,.28)}
+  .modus button{transition:background .15s ease,color .15s ease}
+  .karte{transition:border-color .2s ease}
+  .karte:focus-within{border-color:var(--akzent)}          /* Eingabekarte glüht bei Fokus */
+  .ollama-einstellungen input{transition:border-color .15s ease,box-shadow .15s ease}
+  .ollama-einstellungen input:focus{box-shadow:0 0 0 3px rgba(94,234,212,.14)}
+  section li{transition:background .12s ease,border-radius .12s ease}
+  section li:hover{background:rgba(94,234,212,.05);border-radius:6px}
+  .chip{transition:border-color .15s ease}
+  .chip:hover{border-color:var(--akzent)}
+  @media(max-width:520px){
+    header{padding:14px 18px}
+    main{padding:16px 18px}
+    .karte{min-height:auto}                                 /* keine Riesen-Leerkarte auf dem Handy */
+  }
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}.btn:active{transform:none}}
 </style>
 </head>
 <body>
@@ -193,8 +213,16 @@ modusAnzeigen();
 
 /* ── Eingabe ────────────────────────────────────────────── */
 const eingabe = $('#eingabe');
-eingabe.addEventListener('input', () =>
-  $('#zaehler').textContent = eingabe.value.length.toLocaleString('de-DE') + ' Zeichen');
+let speicherTakt;
+eingabe.addEventListener('input', () => {
+  $('#zaehler').textContent = eingabe.value.length.toLocaleString('de-DE') + ' Zeichen';
+  clearTimeout(speicherTakt);                                    // Notizen automatisch zwischenspeichern
+  speicherTakt = setTimeout(() => speicher.setItem('protokoll.notizen', eingabe.value), 400);
+});
+/* Zuletzt bearbeitete Notizen beim Öffnen wiederherstellen */
+const gemerkt = speicher.getItem('protokoll.notizen');
+if (gemerkt && !eingabe.value) eingabe.value = gemerkt;
+eingabe.dispatchEvent(new Event('input'));
 
 $('#btnLeeren').addEventListener('click', () => { eingabe.value=''; eingabe.dispatchEvent(new Event('input')); eingabe.focus(); });
 
@@ -312,12 +340,33 @@ Erfinde nichts, was nicht in den Notizen steht. Antworte auf Deutsch.`;
 
 /* ── Analyse-Ablauf ─────────────────────────────────────── */
 let letztesErgebnis = null, letzterModus = '';
+let letzteEingabe = '', letzterTitel = 'Protokoll', letztesDatum = new Date();
+
+/* Titel (erste sinnvolle Zeile) und Datum automatisch aus den Notizen lesen */
+function kopfDatenAusText(text){
+  const zeilen = text.split('\n').map(z => z.trim()).filter(Boolean);
+  let titel = 'Protokoll';
+  for (const z of zeilen){
+    if (/^(teilnehmer|anwesend|datum|ort|agenda)\s*[:\-]/i.test(z)) continue;
+    titel = z.replace(/\s*[–-]\s*(raum|room|saal)\b.*$/i, '').trim();
+    break;
+  }
+  let datum = new Date();
+  const m = text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?(?!\d)/);
+  if (m){
+    const jahr = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
+    const d = new Date(jahr, +m[2] - 1, +m[1]);
+    if (!isNaN(d)) datum = d;
+  }
+  return { titel: titel || 'Protokoll', datum };
+}
 const eHtml = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 $('#btnStart').addEventListener('click', async () => {
   const text = eingabe.value.trim();
   const fehler = $('#fehler'); fehler.hidden = true;
   if (!text){ eingabe.focus(); return; }
+  letzteEingabe = text;
 
   const btn = $('#btnStart');
   btn.disabled = true; btn.textContent = 'Analysiere …';
@@ -357,12 +406,14 @@ function liste(arr, leerText, alsAufgabe){
 }
 
 function protokollZeichnen(p){
-  const datum = new Date().toLocaleDateString('de-DE', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric' });
+  const kd = kopfDatenAusText(letzteEingabe);
+  letzterTitel = kd.titel; letztesDatum = kd.datum;
+  const datum = kd.datum.toLocaleDateString('de-DE', { weekday:'long', day:'2-digit', month:'2-digit', year:'numeric' });
   $('#doku').innerHTML = `
     <div class="protokollkopf">
-      <h2>Protokoll</h2>
+      <h2>${eHtml(kd.titel)}</h2>
       <dl class="kopftabelle">
-        <dt>Erstellt</dt><dd>${datum}</dd>
+        <dt>Datum</dt><dd>${datum}</dd>
         <dt>Modus</dt><dd>${eHtml(letzterModus)}</dd>
         <dt>Teilnehmer</dt><dd>${p.teilnehmer.length
           ? p.teilnehmer.map(t => `<span class="chip">${eHtml(t)}</span>`).join('')
@@ -383,7 +434,7 @@ function protokollZeichnen(p){
 /* ── Markdown-Export ────────────────────────────────────── */
 function alsMarkdown(p){
   const z = [];
-  z.push('# Protokoll', '', `*Erstellt: ${new Date().toLocaleDateString('de-DE')} · Modus: ${letzterModus}*`, '');
+  z.push('# ' + letzterTitel, '', `*Datum: ${letztesDatum.toLocaleDateString('de-DE')} · Modus: ${letzterModus}*`, '');
   if (p.teilnehmer.length) z.push(`**Teilnehmer:** ${p.teilnehmer.join(', ')}`, '');
   z.push('## Zusammenfassung', p.zusammenfassung || '–', '');
   z.push('## Entscheidungen');

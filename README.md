@@ -1,6 +1,12 @@
 # PROTOKOLL · Meeting-Notizen strukturieren
 
+[![Deploy](https://github.com/DEIN-GITHUB-NAME/protokoll-meeting-assistent/actions/workflows/deploy.yml/badge.svg)](https://github.com/DEIN-GITHUB-NAME/protokoll-meeting-assistent/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Rohe Meeting-Notizen rein, fertiges Protokoll raus: Zusammenfassung, Entscheidungen, Aufgaben mit Verantwortlichen und Fristen, offene Punkte. Läuft komplett lokal – wahlweise mit Offline-Heuristik oder mit einem lokalen Sprachmodell über Ollama.
+
+**Live-Demo:** https://DEIN-GITHUB-NAME.github.io/protokoll-meeting-assistent/
+Aktuelle Version: **1.1.0** – siehe [CHANGELOG](CHANGELOG.md).
 
 ## Warum
 
@@ -10,10 +16,11 @@ Meeting-Nachbereitung kostet pro Termin 15–30 Minuten. PROTOKOLL macht daraus 
 
 - **Zwei Modi:** Demo (regelbasierte Heuristik, funktioniert überall sofort) und Ollama (lokales LLM, JSON-Schema-Antwort)
 - **Erkennt Struktur in chaotischen Notizen:** `@Namen`, `TODO:`-Zeilen, „beschlossen“, Fragezeichen, Fristen wie „bis Freitag“ oder „bis 10.07.“
+- **Titel und Datum automatisch** aus den Notizen erkannt und in den Protokollkopf übernommen
 - **Aufgaben mit Verantwortlichen und Fristen** als Badges, Teilnehmerliste automatisch
+- **Auto-Speicher:** Notizen werden lokal zwischengespeichert und beim Öffnen wiederhergestellt
 - **Markdown-Export:** in die Zwischenablage kopieren oder als `.md` herunterladen (fertig für Slack, Notion, Wiki)
 - **Sauberes Fehlerverhalten:** Ist Ollama nicht erreichbar, gibt es eine klare Meldung samt Heuristik-Fallback
-- **Einstellungen (Endpoint, Modell) werden lokal gemerkt**; Strg/Cmd+Enter startet die Analyse
 
 ## Nutzung
 
@@ -24,9 +31,18 @@ Meeting-Nachbereitung kostet pro Termin 15–30 Minuten. PROTOKOLL macht daraus 
 
 Vanilla HTML, CSS und JavaScript in einer Datei. Ollama-Anbindung über `fetch` gegen `/api/chat` mit `format: "json"`. Keine weiteren Abhängigkeiten.
 
+## Automatisiertes Deployment
+
+Bei jedem Push auf `main` läuft `.github/workflows/deploy.yml`:
+
+1. **Validierung** – `.github/validate.js` prüft HTML-Gerüst und JavaScript-Syntax; schlägt der Check fehl, wird nicht veröffentlicht.
+2. **Deployment** – die Seite geht automatisch auf GitHub Pages live.
+
+Einmalig nötig: unter *Settings → Pages → Source* **GitHub Actions** wählen.
+
 ## Screenshot
 
-*(Screenshot hier einfügen: `docs/screenshot.png`)*
+Bild unter `docs/screenshot.png` ablegen und hier verlinken.
 
 ## Roadmap
 
@@ -42,4 +58,4 @@ Vanilla HTML, CSS und JavaScript in einer Datei. Ollama-Anbindung über `fetch` 
 
 ## Lizenz
 
-MIT – frei nutzbar, auch kommerziell. (LICENSE-Datei beim Upload ergänzen.)
+MIT – frei nutzbar, auch kommerziell. Siehe [LICENSE](LICENSE).
